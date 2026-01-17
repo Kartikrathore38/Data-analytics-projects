@@ -1,0 +1,225 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from textblob import TextBlob
+import re
+from collections import Counter
+import warnings
+warnings.filterwarnings('ignore')
+
+# Load books dataset and create text data for analysis
+df = pd.read_csv('books_custom.csv')
+df['price_numeric'] = df['price'].str.replace('£', '').astype(float)
+
+print(f" TASK 4: Sentiment Analysis on {len(df)} book titles")
+
+
+# ● TASK 4.1: Classify text as positive/negative/neutral
+
+print("\n SECTION 1: BASIC SENTIMENT CLASSIFICATION")
+
+def classify_sentiment(text):
+    """Classify book titles as positive, negative, or neutral"""
+    # Clean text
+    clean_text = re.sub(r'[^a-zA-Z\s]', '', str(text).lower())
+    
+    # TextBlob sentiment analysis
+    blob = TextBlob(clean_text)
+    polarity = blob.sentiment.polarity
+    
+    if polarity > 0.1:
+        return 'POSITIVE'
+    elif polarity < -0.1:
+        return 'NEGATIVE'
+    else:
+        return 'NEUTRAL'
+
+# Apply sentiment classification
+df['sentiment'] = df['title'].apply(classify_sentiment)
+sentiment_counts = df['sentiment'].value_counts()
+
+print("SENTIMENT DISTRIBUTION:")
+print(sentiment_counts)
+print(f"Positive: {sentiment_counts.get('POSITIVE',0)/len(df)*100:.1f}%")
+print(f"Neutral: {sentiment_counts.get('NEUTRAL',0)/len(df)*100:.1f}%")
+print(f"Negative: {sentiment_counts.get('NEGATIVE',0)/len(df)*100:.1f}%")
+
+# Visualization
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6))
+
+# Pie chart
+ax1.pie(sentiment_counts.values, labels=sentiment_counts.index, autopct='%1.1f%%', startangle=90)
+ax1.set_title('1. SENTIMENT CLASSIFICATION\nBook Title Sentiment', fontweight='bold')
+
+# Price by sentiment
+sns.boxplot(data=df, x='sentiment', y='price_numeric', ax=ax2)
+ax2.set_title('1. PRICE BY SENTIMENT\nPositive titles cost more?', fontweight='bold')
+
+plt.tight_layout()
+plt.savefig('task4_sentiment_classification.png', dpi=300)
+plt.show()
+
+
+# ● TASK 4.2: NLP techniques for emotion detection
+
+print("\n SECTION 2: EMOTION DETECTION (Lexicon-based)")
+
+emotion_words = {
+    'joy': ['happy', 'love', 'wonderful', 'fantastic', 'amazing', 'brilliant', 'delight', 'joy'],
+    'sad': ['death', 'tragedy', 'dark', 'sorrow', 'misery', 'grief', 'loss'],
+    'anger': ['war', 'hate', 'rage', 'kill', 'murder', 'blood', 'fight'],
+    'fear': ['fear', 'terror', 'horror', 'nightmare', 'danger', 'haunted'],
+    'surprise': ['secret', 'mystery', 'shock', 'unexpected', 'sudden']
+}
+
+def detect_emotions(text):
+    """Detect specific emotions using lexicon matching"""
+    clean_text = re.sub(r'[^a-zA-Z\s]', '', str(text).lower())
+    words = clean_text.split()
+    
+    emotions = {emotion: 0 for emotion in emotion_words.keys()}
+    
+    for word in words:
+        for emotion, lexicon in emotion_words.items():
+            if word in lexicon:
+                emotions[emotion] += 1
+    
+    # Dominant emotion
+    dominant = max(emotions, key=emotions.get)
+    return dominant if emotions[dominant] > 0 else 'neutral'
+
+df['emotion'] = df['title'].apply(detect_emotions)
+emotion_counts = df['emotion'].value_counts()
+
+print("\nEMOTION DISTRIBUTION:")
+for emotion, count in emotion_counts.items():
+    print(f"{emotion.upper()}: {count} ({count/len(df)*100:.1f}%)")
+
+# Emotion visualization
+plt.figure(figsize=(12, 8))
+colors = plt.cm.Set3(np.linspace(0, 1, len(emotion_counts)))
+plt.pie(emotion_counts.values, labels=emotion_counts.index, autopct='%1.1f%%', 
+        colors=colors, startangle=90)
+plt.title('2. EMOTION DETECTION\nDominant emotions in book titles', fontweight='bold')
+plt.savefig('task4_emotion_detection.png', dpi=300)
+plt.show()
+
+# ● TASK 4.3: Analyze data from multiple sources
+
+print("\n SECTION 3: MULTI-SOURCE ANALYSIS")
+
+# Simulate multiple sources (price segments as "sources")
+df['source'] = pd.cut(df['price_numeric'], 
+                     bins=[0, 30, 50, 100], 
+                     labels=['Budget', 'Premium', 'Luxury'])
+
+fig, axes = plt.subplots(2, 2, figsize=(15, 12))
+fig.suptitle('3. MULTI-SOURCE SENTIMENT ANALYSIS', fontweight='bold', fontsize=16)
+
+for i, source in enumerate(['Budget', 'Premium', 'Luxury']):
+    source_data = df[df['source'] == source]
+    sentiment_dist = source_data['sentiment'].value_counts(normalize=True)
+    
+    axes[i//2, i%2].pie(sentiment_dist.values, labels=sentiment_dist.index, autopct='%1.1f%%')
+    axes[i//2, i%2].set_title(f'{source} Books')
+
+# Price vs Sentiment trend
+axes[1,1].scatter(df['price_numeric'], df['sentiment'].map({'POSITIVE':3, 'NEUTRAL':2, 'NEGATIVE':1}), 
+                 alpha=0.6, c=df['in_stock'].map({True:'green', False:'red'}))
+axes[1,1].set_xlabel('Price (£)')
+axes[1,1].set_ylabel('Sentiment Score')
+axes[1,1].set_title('Price-Sentiment Correlation')
+
+plt.tight_layout()
+plt.savefig('task4_multi_source.png', dpi=300)
+plt.show()
+
+
+# ● TASK 4.4: Understand public opinion trends
+
+print("\n SECTION 4: SENTIMENT TRENDS & PATTERNS")
+
+# Trend analysis by price segments
+trend_data = df.groupby(['source', 'sentiment']).size().unstack(fill_value=0)
+trend_data['total'] = trend_data.sum(axis=1)
+trend_data['positivity_rate'] = trend_data['POSITIVE'] / trend_data['total']
+
+print("\nTREND INSIGHTS:")
+print(trend_data[['positivity_rate']].round(3))
+
+# Visualization
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6))
+
+# Sentiment by price heatmap
+sns.heatmap(trend_data.iloc[:, :-2].T, annot=True, fmt='d', cmap='RdYlGn', ax=ax1)
+ax1.set_title('4. SENTIMENT HEATMAP\nBy Price Segment', fontweight='bold')
+
+# Positivity trend
+ax2.plot(trend_data.index, trend_data['positivity_rate'], marker='o', linewidth=3, markersize=10)
+ax2.set_title('4. POSITIVITY TREND\nHigher price = More positive?', fontweight='bold')
+ax2.set_ylabel('Positive Sentiment Rate')
+ax2.axhline(y=trend_data['positivity_rate'].mean(), color='red', linestyle='--', label='Overall Avg')
+
+plt.legend()
+plt.tight_layout()
+plt.savefig('task4_sentiment_trends.png', dpi=300)
+plt.show()
+
+
+# ● TASK 4.5: Business insights for decision-making
+
+print("\n SECTION 5: MARKETING & PRODUCT INSIGHTS")
+
+# Business recommendations
+insights = []
+
+# 1. Best performing segment
+best_segment = trend_data.loc[trend_data['positivity_rate'].idxmax(), 'positivity_rate']
+insights.append(f"BEST SEGMENT: {trend_data['positivity_rate'].idxmax()} books (Positivity: {best_segment:.1%})")
+
+# 2. Price-sentiment correlation
+price_sentiment_corr = df['price_numeric'].corr(pd.to_numeric(df['sentiment'].map({'POSITIVE':1, 'NEUTRAL':0, 'NEGATIVE':-1})))
+insights.append(f"PRICE-SENTIMENT CORRELATION: {price_sentiment_corr:.3f}")
+
+# 3. Marketing recommendation
+top_emotion = emotion_counts.index[0]
+insights.append(f"TOP EMOTION: '{top_emotion}' - Target marketing around this theme")
+
+print("\n ACTIONABLE BUSINESS INSIGHTS:")
+for insight in insights:
+    print(f"• {insight}")
+
+# Executive dashboard
+fig, ax = plt.subplots(figsize=(14, 10))
+ax.axis('off')
+
+# Summary cards
+metrics = {
+    'Total Books Analyzed': f'{len(df):,}',
+    'Positive Sentiment': f'{sentiment_counts.get("POSITIVE", 0)} ({sentiment_counts.get("POSITIVE", 0)/len(df)*100:.0f}%)',
+    'Top Emotion': emotion_counts.index[0],
+    'Best Price Segment': trend_data['positivity_rate'].idxmax(),
+    'Marketing Focus': f"'{top_emotion}' themed campaigns"
+}
+
+y_pos = 0.9
+for metric, value in metrics.items():
+    ax.text(0.1, y_pos, f'{metric}:', fontsize=14, fontweight='bold')
+    ax.text(0.6, y_pos, str(value), fontsize=14, color='darkgreen')
+    y_pos -= 0.15
+
+ax.set_title('💼 SENTIMENT ANALYSIS EXECUTIVE SUMMARY\nMarketing & Product Development Recommendations', 
+             fontsize=20, fontweight='bold', pad=30)
+
+plt.tight_layout()
+plt.savefig('task4_business_insights.png', dpi=300, bbox_inches='tight')
+plt.show()
+
+print("\n TASK 4 COMPLETE - 5 SECTIONS:")
+print(" Files saved:")
+print("   task4_sentiment_classification.png")
+print("   task4_emotion_detection.png")
+print("   task4_multi_source.png")
+print("   task4_sentiment_trends.png")
+print("   task4_business_insights.png")
